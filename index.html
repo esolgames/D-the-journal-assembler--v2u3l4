@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>The Journal Assembler</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #cbd5e1; /* slate-300 */
+            touch-action: none; /* Prevent scroll while dragging */
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        .font-handwriting {
+            font-family: 'Caveat', cursive;
+        }
+
+        /* Notebook Styling */
+        .notebook-page {
+            background-color: #fdfbf7;
+            background-image: linear-gradient(#f1f5f9 1px, transparent 1px);
+            background-size: 100% 3rem; /* Line spacing */
+            background-position: 0 2.9rem;
+            border-left: 2px solid #fca5a5; /* red-300 left margin line */
+            position: relative;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+        }
+
+        /* Spiral binding holes */
+        .spiral-holes {
+            position: absolute;
+            left: -12px;
+            top: 0;
+            bottom: 0;
+            width: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+            padding-top: 1rem;
+        }
+        .hole {
+            width: 12px;
+            height: 12px;
+            background-color: #cbd5e1;
+            border-radius: 50%;
+            box-shadow: inset 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        /* Draggable Sentence Strips */
+        .sentence-strip {
+            background-color: #fef08a; /* yellow-200 */
+            border-left: 4px solid #eab308; /* yellow-500 */
+            padding: 0.5rem 1rem;
+            border-radius: 0 4px 4px 0;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            cursor: grab;
+            user-select: none;
+            position: absolute;
+            will-change: transform;
+            z-index: 50;
+            /* Text styling */
+            font-family: 'Caveat', cursive;
+            font-size: 1.5rem;
+            line-height: 1.2;
+            color: #334155;
+            font-weight: 700;
+        }
+
+        .sentence-strip:active {
+            cursor: grabbing;
+        }
+
+        .sentence-strip.dragging {
+            box-shadow: 0 15px 25px rgba(0,0,0,0.2);
+            z-index: 100;
+            transform: scale(1.02);
+            transition: none; /* remove transition while actively dragging */
+        }
+
+        /* Smooth return animation */
+        .sentence-strip.returning {
+            transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        /* Snapped in place */
+        .sentence-strip.snapped {
+            background-color: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            color: #1e293b;
+            cursor: default;
+            pointer-events: none;
+            transition: all 0.3s ease-out;
+            padding-left: 0;
+            position: relative !important;
+            transform: none !important;
+        }
+
+        /* Drop Target Zones */
+        .drop-zone {
+            height: 3rem; /* Matches notebook line height */
+            width: 100%;
+            display: flex;
+            align-items: center;
+            position: relative;
+        }
+        
+        /* Highlight active zone */
+        .drop-zone.active-target::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 100%;
+            height: 80%;
+            background-color: rgba(56, 189, 248, 0.2);
+            border: 2px dashed #38bdf8;
+            border-radius: 4px;
+            pointer-events: none;
+        }
+
+        /* Sequence Numbering (visible once snapped) */
+        .seq-number {
+            font-family: 'Inter', sans-serif;
+            font-weight: 700;
+            color: #94a3b8;
+            margin-right: 1rem;
+            font-size: 1.2rem;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .snapped .seq-number {
+            opacity: 1;
+        }
+
+        /* Highlight specific transition words */
+        .transition-word {
+            color: #059669; /* emerald-600 */
+        }
+
+        /* Shake animation for errors */
+        @keyframes shakeError {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-5px); }
+            40% { transform: translateX(5px); }
+            60% { transform: translateX(-5px); }
+            80% { transform: translateX(5px); }
+        }
+        .shake {
+            animation: shakeError 0.4s ease-in-out;
+        }
+
+    </style>
+</head>
+<body class="p-2 sm:p-4 gap-4">
+
+    <!-- Header -->
+    <header class="bg-white rounded-xl p-4 flex justify-between items-center shadow-sm shrink-0 z-20 relative">
+        <div class="flex items-center gap-2 text-sky-600">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+            <h1 class="font-bold text-xl tracking-tight">Journal Assembler</h1>
+        </div>
+        <div class="bg-sky-50 text-sky-700 px-3 py-1 rounded-full text-sm font-bold border border-sky-100" id="progress-tracker">
+            0 / 5
+        </div>
+    </header>
+
+    <!-- Main Game Area -->
+    <main class="flex-1 w-full max-w-2xl mx-auto flex flex-col gap-4 relative overflow-hidden">
+        
+        <!-- The Notebook -->
+        <div class="flex-1 notebook-page rounded-r-2xl ml-4 sm:ml-6 mt-2 relative z-10 flex flex-col p-4 pl-8 sm:pl-10">
+            <!-- Spiral binding -->
+            <div class="spiral-holes hidden sm:flex">
+                <div class="hole"></div><div class="hole"></div><div class="hole"></div>
+                <div class="hole"></div><div class="hole"></div><div class="hole"></div>
+                <div class="hole"></div><div class="hole"></div><div class="hole"></div>
+            </div>
+
+            <div class="mb-4">
+                <h2 class="font-handwriting text-3xl font-bold text-slate-800">Rosa's Bad Day</h2>
+                <p class="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">Arrange the events in order</p>
+            </div>
+
+            <!-- Drop Zones -->
+            <div id="target-list" class="flex flex-col flex-1 w-full relative">
+                <!-- Zones generated by JS -->
+            </div>
+        </div>
+
+        <!-- The Tray (Draggable Items) -->
+        <div id="tray-area" class="h-48 sm:h-56 bg-white rounded-2xl shadow-lg border border-slate-200 p-4 shrink-0 relative z-20">
+            <p class="text-xs font-bold text-slate-400 uppercase tracking-widest mb-2 text-center">Unsorted Fragments</p>
+            <div id="tray-content" class="w-full h-full relative">
+                <!-- Draggable strips generated by JS -->
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Completion Modal -->
+    <div id="end-modal" class="fixed inset-0 bg-slate-900/90 z-50 hidden flex-col items-center justify-center p-6 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl transform scale-95 transition-transform duration-300" id="modal-content">
+            <div class="text-7xl mb-6">📝</div>
+            <h2 class="text-3xl font-bold text-slate-800 mb-2">Story Complete!</h2>
+            <p class="text-slate-500 mb-8 font-medium">You identified the time markers and sequenced the events perfectly.</p>
+            <button onclick="location.reload()" class="w-full bg-sky-600 hover:bg-sky-500 text-white font-bold py-4 px-6 rounded-2xl transition-colors shadow-[0_6px_0_#0284c7] text-lg active:translate-y-1 active:shadow-none">
+                Assemble New Story
+            </button>
+        </div>
+    </div>
+
+    <!-- --- STREAMING_CHUNK: Setup and Audio --- -->
+    <script>
+        // Game Data based on the reading passage
+        const sequenceData = [
+            {
+                id: 0,
+                text: "Rosa went to the store.",
+                highlight: ""
+            },
+            {
+                id: 1,
+                text: "The car broke down.",
+                highlight: ""
+            },
+            {
+                id: 2,
+                text: "First, Rosa called her husband at work.",
+                highlight: "First,"
+            },
+            {
+                id: 3,
+                text: "Next, Rosa's husband took them home.",
+                highlight: "Next,"
+            },
+            {
+                id: 4,
+                text: "Finally, Ling drove Rosa to school.",
+                highlight: "Finally,"
+            }
+        ];
+
+        let snappedCount = 0;
+        let stripElements = [];
+        let dropZones = [];
+
+        // DOM Elements
+        const targetList = document.getElementById('target-list');
+        const trayContent = document.getElementById('tray-content');
+        const progressTracker = document.getElementById('progress-tracker');
+
+        // --- Audio System ---
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            }
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playScribbleSound() {
+            initAudio();
+            const bufferSize = audioCtx.sampleRate * 0.2; // 0.2 seconds
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+            
+            // Generate noisy scribble-like texture
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.05));
+            }
+            
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buffer;
+            
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'highpass';
+            filter.frequency.value = 2000;
+            
+            const gain = audioCtx.createGain();
+            gain.gain.setValueAtTime(0, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.5, audioCtx.currentTime + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+            
+            noise.connect(filter);
+            filter.connect(gain);
+            gain.connect(audioCtx.destination);
+            
+            noise.start();
+        }
+
+        function playBounceSound() {
+            initAudio();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(150, audioCtx.currentTime + 0.15);
+            
+            gain.gain.setValueAtTime(0, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.3, audioCtx.currentTime + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+            
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.15);
+        }
+
+        function playWinSound() {
+            initAudio();
+            const notes = [523.25, 659.25, 783.99, 1046.50]; 
+            notes.forEach((freq, i) => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.type = 'triangle';
+                osc.frequency.value = freq;
+                const startTime = audioCtx.currentTime + (i * 0.1);
+                gain.gain.setValueAtTime(0, startTime);
+                gain.gain.linearRampToValueAtTime(0.3, startTime + 0.05);
+                gain.gain.exponentialRampToValueAtTime(0.01, startTime + 0.4);
+                osc.start(startTime);
+                osc.stop(startTime + 0.4);
+            });
+        }
+
+        // --- STREAMING_CHUNK: Drag and Drop Mechanics ---
+
+        function initGame() {
+            createDropZones();
+            createDraggableStrips();
+            updateProgress();
+        }
+
+        function createDropZones() {
+            for (let i = 0; i < sequenceData.length; i++) {
+                const zone = document.createElement('div');
+                zone.className = 'drop-zone';
+                zone.dataset.index = i;
+                
+                // Add sequence number (invisible until snapped)
+                const num = document.createElement('span');
+                num.className = 'seq-number';
+                num.innerText = `${i + 1}.`;
+                zone.appendChild(num);
+                
+                targetList.appendChild(zone);
+                dropZones.push(zone);
+            }
+        }
+
+        function createDraggableStrips() {
+            // Shuffle data for the tray
+            const shuffledData = [...sequenceData].sort(() => Math.random() - 0.5);
+            
+            shuffledData.forEach((data, index) => {
+                const strip = document.createElement('div');
+                strip.className = 'sentence-strip';
+                strip.dataset.id = data.id;
+                
+                // Highlight transition words if present
+                let formattedText = data.text;
+                if (data.highlight) {
+                    formattedText = formattedText.replace(data.highlight, `<span class="transition-word">${data.highlight}</span>`);
+                }
+                strip.innerHTML = formattedText;
+                
+                trayContent.appendChild(strip);
+                
+                // Randomize initial position in tray
+                const trayRect = trayContent.getBoundingClientRect();
+                // Estimate size since it's not fully rendered yet
+                const estWidth = 250;
+                const estHeight = 40;
+                
+                const maxX = Math.max(0, trayRect.width - estWidth);
+                const maxY = Math.max(0, trayRect.height - estHeight);
+                
+                const startX = Math.random() * maxX;
+                const startY = Math.random() * maxY;
+                
+                strip.style.transform = `translate(${startX}px, ${startY}px)`;
+                
+                // Store initial position for bounce back
+                strip.dataset.originX = startX;
+                strip.dataset.originY = startY;
+
+                addDragListeners(strip);
+                stripElements.push(strip);
+            });
+        }
+
+        function addDragListeners(strip) {
+            let startX = 0, startY = 0;
+            let currentX = parseFloat(strip.dataset.originX);
+            let currentY = parseFloat(strip.dataset.originY);
+            let isDragging = false;
+            let activeZone = null;
+
+            // Sync method used when bouncing back
+            strip.resetPositionState = () => {
+                currentX = parseFloat(strip.dataset.originX);
+                currentY = parseFloat(strip.dataset.originY);
+            };
+
+            const getClientX = (e) => e.type.includes('mouse') ? e.clientX : (e.touches && e.touches.length > 0 ? e.touches[0].clientX : (e.changedTouches ? e.changedTouches[0].clientX : 0));
+            const getClientY = (e) => e.type.includes('mouse') ? e.clientY : (e.touches && e.touches.length > 0 ? e.touches[0].clientY : (e.changedTouches ? e.changedTouches[0].clientY : 0));
+
+            const onPointerDown = (e) => {
+                if (strip.classList.contains('snapped')) return;
+                e.preventDefault(); // Prevents native text selection / drag-and-drop bugs
+                initAudio(); // Required for iOS
+                isDragging = true;
+                strip.classList.add('dragging');
+                strip.classList.remove('returning');
+                
+                // Bring to front within tray
+                trayContent.appendChild(strip);
+                
+                startX = getClientX(e);
+                startY = getClientY(e);
+            };
+
+            const onPointerMove = (e) => {
+                if (!isDragging) return;
+                e.preventDefault();
+
+                const clientX = getClientX(e);
+                const clientY = getClientY(e);
+
+                const dx = clientX - startX;
+                const dy = clientY - startY;
+
+                currentX += dx;
+                currentY += dy;
+
+                strip.style.transform = `translate(${currentX}px, ${currentY}px)`;
+                
+                // Update start coordinates for continuous fluid tracking
+                startX = clientX;
+                startY = clientY;
+
+                checkDropZones(strip);
+            };
+
+            const onPointerUp = (e) => {
+                if (!isDragging) return;
+                isDragging = false;
+                strip.classList.remove('dragging');
+
+                activeZone = findActiveZone(strip);
+                
+                // Remove highlight from all zones
+                dropZones.forEach(z => z.classList.remove('active-target'));
+
+                if (activeZone) {
+                    handleDrop(strip, activeZone);
+                } else {
+                    bounceBack(strip);
+                }
+            };
+
+            strip.addEventListener('mousedown', onPointerDown);
+            document.addEventListener('mousemove', onPointerMove, {passive: false});
+            document.addEventListener('mouseup', onPointerUp);
+
+            strip.addEventListener('touchstart', onPointerDown, {passive: false});
+            document.addEventListener('touchmove', onPointerMove, {passive: false});
+            document.addEventListener('touchend', onPointerUp);
+        }
+
+        // --- STREAMING_CHUNK: Evaluation and Resolution ---
+
+        function checkDropZones(strip) {
+            const stripRect = strip.getBoundingClientRect();
+            // Use the entire notebook page as the drop target to make it extremely forgiving
+            const notebookRect = document.querySelector('.notebook-page').getBoundingClientRect();
+            let foundZone = null;
+
+            // Check if strip overlaps broadly with the notebook area
+            if (stripRect.right > notebookRect.left && 
+                stripRect.left < notebookRect.right && 
+                stripRect.bottom > notebookRect.top && 
+                stripRect.top < notebookRect.bottom) {
+                
+                // Always target the next available sequence slot
+                if (snappedCount < dropZones.length) {
+                    foundZone = dropZones[snappedCount];
+                    dropZones.forEach(z => z.classList.remove('active-target'));
+                    foundZone.classList.add('active-target');
+                }
+            } else {
+                dropZones.forEach(z => z.classList.remove('active-target'));
+            }
+            
+            return foundZone;
+        }
+
+        function findActiveZone(strip) {
+             return checkDropZones(strip);
+        }
+
+        function handleDrop(strip, zone) {
+            const stripId = parseInt(strip.dataset.id);
+
+            // Is it the next sequence item they must place?
+            if (stripId === snappedCount) {
+                // Correct! Snap it.
+                snapToZone(strip, zone);
+            } else {
+                // Incorrect order (give error feedback)
+                bounceBack(strip, true);
+            }
+        }
+
+        function snapToZone(strip, zone) {
+            playScribbleSound();
+            
+            strip.classList.add('snapped');
+            
+            // Move DOM element from tray to notebook zone
+            zone.appendChild(strip);
+            
+            // Explicitly clear inline transforms so relative positioning takes over
+            strip.style.transform = 'none';
+            strip.style.left = '0';
+            strip.style.top = '0';
+            
+            snappedCount++;
+            updateProgress();
+
+            if (snappedCount === sequenceData.length) {
+                showEndScreen();
+            }
+        }
+
+        function showHint(msg) {
+            let toast = document.getElementById('hint-toast');
+            if (!toast) {
+                toast = document.createElement('div');
+                toast.id = 'hint-toast';
+                toast.className = 'fixed top-20 left-1/2 transform -translate-x-1/2 bg-red-500 text-white px-6 py-3 rounded-full font-bold shadow-2xl z-50 transition-opacity duration-300 pointer-events-none opacity-0';
+                document.body.appendChild(toast);
+            }
+            toast.innerText = msg;
+            toast.classList.remove('opacity-0');
+            
+            // Clear previous timeout if spamming
+            if (window.hintTimeout) clearTimeout(window.hintTimeout);
+            window.hintTimeout = setTimeout(() => {
+                toast.classList.add('opacity-0');
+            }, 2500);
+        }
+
+        function bounceBack(strip, isError = false) {
+            playBounceSound();
+            
+            strip.classList.add('returning');
+
+            // Visual feedback if dropped in the zone but out of chronological order
+            if (isError) {
+                const originalBg = strip.style.backgroundColor;
+                strip.style.backgroundColor = '#fca5a5'; // red-300
+                strip.classList.add('shake');
+                
+                // Show explicit hint toast!
+                showHint("That didn't happen next! Find the correct event.");
+
+                setTimeout(() => {
+                    strip.style.backgroundColor = originalBg;
+                    strip.classList.remove('shake');
+                }, 800);
+            }
+
+            const originX = strip.dataset.originX;
+            const originY = strip.dataset.originY;
+            
+            strip.style.transform = `translate(${originX}px, ${originY}px)`;
+            
+            // Sync internal tracking state
+            if (typeof strip.resetPositionState === 'function') {
+                strip.resetPositionState();
+            }
+            
+            // Re-attach to tray if it wasn't already (handles edge cases)
+            if (strip.parentElement !== trayContent) {
+                trayContent.appendChild(strip);
+            }
+            
+            // Reset state variables attached to the closure scope implicitly
+            // We use setTimeout to allow transition to finish
+            setTimeout(() => {
+                strip.classList.remove('returning');
+            }, 400);
+        }
+
+        function updateProgress() {
+            progressTracker.innerText = `${snappedCount} / ${sequenceData.length}`;
+        }
+
+        function showEndScreen() {
+            playWinSound();
+            const modal = document.getElementById('end-modal');
+            const content = document.getElementById('modal-content');
+            
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            
+            setTimeout(() => {
+                content.classList.remove('scale-95');
+                content.classList.add('scale-100');
+            }, 50);
+        }
+
+        // Boot
+        window.onload = initGame;
+
+    </script>
+</body>
+</html>
